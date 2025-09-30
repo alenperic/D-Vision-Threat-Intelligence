@@ -1,0 +1,430 @@
+# D-Vision Threat Intelligence Platform - Technical Documentation
+
+## Project Overview
+
+D-Vision is a comprehensive threat intelligence platform designed to integrate with AIL (Analysis Information Leak) framework to provide real-time security monitoring and alerting. Since AIL requires 5TB of storage, we created a mock AIL service that generates realistic threat intelligence data.
+
+## Architecture Overview
+
+### Core Components
+
+1. **Mock AIL Service** (Port 8247)
+   - Simulates real AIL framework functionality
+   - Generates 7 types of threat intelligence data
+   - Provides REST API for data access
+   - Continuous data generation for realistic testing
+
+2. **AIL Connector Service** (Port 8248)
+   - Ingests data from Mock AIL
+   - Normalizes and stores data in PostgreSQL
+   - Indexes data in Elasticsearch for search
+   - Provides API for accessing normalized threat data
+
+3. **PostgreSQL Database** (Port 5433)
+   - Primary data storage
+   - Custom threat intelligence schema
+   - Supports complex queries and relationships
+
+4. **Redis Cache** (Port 6380)
+   - Session management
+   - Caching layer for improved performance
+   - Real-time data processing
+
+5. **Elasticsearch** (Port 9201)
+   - Full-text search capabilities
+   - Threat intelligence indexing
+   - Advanced search and analytics
+
+6. **Monitoring Stack**
+   - Prometheus (Port 9091): Metrics collection
+   - Grafana (Port 3002): Visualization and dashboards
+
+### Network Configuration
+
+All services are configured to bind to 0.0.0.0 for network accessibility:
+- Mock AIL: http://192.168.0.185:8247
+- AIL Connector: http://192.168.0.185:8248
+- PostgreSQL: 192.168.0.185:5433
+- Redis: 192.168.0.185:6380
+- Elasticsearch: http://192.168.0.185:9201
+- Prometheus: http://192.168.0.185:9091
+- Grafana: http://192.168.0.185:3002
+
+## Technical Implementation Details
+
+### Mock AIL Service (/mock-ail-service/app.py)
+
+**Purpose**: Simulates the real AIL framework by generating realistic threat intelligence data
+
+**Key Features**:
+- 7 threat intelligence feed types
+- Realistic data generation with proper timestamps
+- Continuous background data generation
+- REST API with FastAPI framework
+- Health monitoring and statistics
+
+**Data Types Generated**:
+1. **Credential Leaks**: Email, username, password hashes from data breaches
+2. **Malware URLs**: Malicious URLs hosting malware, trojans, etc.
+3. **Phishing Sites**: Fraudulent websites targeting specific brands
+4. **CVE Mentions**: Vulnerability discussions and available exploits
+5. **Data Breaches**: Company breach reports and disclosures
+6. **Dark Web Mentions**: Marketplace and forum monitoring
+7. **Social Media Leaks**: Platform-specific leak monitoring
+
+**Key Classes**:
+```python
+class MockDataGenerator:
+    - generate_leaked_credential()
+    - generate_malware_url()
+    - generate_phishing_site()
+    - generate_cve_mention()
+    - generate_data_breach()
+    - generate_dark_web_mention()
+    - generate_social_media_leak()
+```
+
+**API Endpoints**:
+- GET /health - Service health check
+- GET /feeds - List all available feeds
+- GET /feeds/{feed_name} - Get specific feed data
+- GET /search - Search across all feeds
+- GET /recent - Get recent threat intelligence
+- GET /stats - Platform statistics
+- GET /docs - Interactive API documentation
+
+### AIL Connector Service (/services/ail-connector/app.py)
+
+**Purpose**: Connects to AIL (Mock AIL) and ingests threat intelligence data into D-Vision platform
+
+**Key Features**:
+- Async data ingestion from Mock AIL
+- Data normalization and validation
+- PostgreSQL storage with custom schema
+- Elasticsearch indexing for search
+- Background task processing
+- Health monitoring with dependency checks
+
+**Key Classes**:
+```python
+class ThreatIntelligenceRecord(BaseModel):
+    - Pydantic model for normalized threat data
+    - Supports all threat types with common fields
+
+class AILDataNormalizer:
+    - normalize_record(): Converts AIL data to D-Vision format
+    - Handles all threat types uniformly
+
+class DatabaseManager:
+    - Manages PostgreSQL connections
+    - Bulk insert operations
+    - Schema management
+
+class ElasticsearchManager:
+    - Document indexing
+    - Search operations
+    - Index management
+```
+
+**Data Processing Flow**:
+1. Fetch data from Mock AIL API
+2. Normalize data using AILDataNormalizer
+3. Store in PostgreSQL with proper typing
+4. Index in Elasticsearch for search
+5. Update statistics and metrics
+
+**Dependencies Fixed**:
+- Added aiohttp==3.9.1 for Elasticsearch async operations
+- Resolved "You must have 'aiohttp' installed to use AiohttpHttpNode" error
+
+### Database Schema (/database/init/01-init.sql)
+
+**Custom Types**:
+```sql
+CREATE TYPE threat_severity AS ENUM ('low', 'medium', 'high', 'critical');
+CREATE TYPE threat_type AS ENUM (
+    'credential_leak', 'malware_url', 'phishing_site', 
+    'cve_mention', 'data_breach', 'dark_web_mention', 
+    'social_media_leak'
+);
+CREATE TYPE alert_status AS ENUM ('pending', 'acknowledged', 'resolved', 'false_positive');
+```
+
+**Main Tables**:
+
+1. **threat_intelligence**: Primary threat data storage
+   - id (UUID), type, source, severity, discovered_date
+   - JSON field for flexible additional_data
+   - Full-text search support
+
+2. **monitoring_rules**: User-defined monitoring rules
+   - Keywords, severity filters, notification settings
+   - Active/inactive status management
+
+3. **alerts**: Generated alerts from monitoring rules
+   - Links to threat_intelligence records
+   - Status tracking and acknowledgment
+
+4. **data_sources**: Configuration for external data sources
+   - URL, authentication, sync frequency
+   - Health monitoring and statistics
+
+**Indexes**:
+- B-tree indexes on frequently queried fields
+- GIN index on additional_data JSONB column
+- Composite indexes for complex queries
+
+### Docker Configuration (/docker-compose.yml)
+
+**Key Features**:
+- All services configured for network accessibility (0.0.0.0 binding)
+- Custom port mapping to avoid conflicts
+- Health checks for all critical services
+- Volume persistence for databases
+- Proper service dependencies
+
+**Port Mapping**:
+- Mock AIL: 0.0.0.0:8247:8000
+- AIL Connector: 0.0.0.0:8248:8001
+- PostgreSQL: 0.0.0.0:5433:5432
+- Redis: 0.0.0.0:6380:6379
+- Elasticsearch: 0.0.0.0:9201:9200
+- Prometheus: 0.0.0.0:9091:9090
+- Grafana: 0.0.0.0:3002:3000
+
+**Environment Variables**:
+- DATABASE_URL: PostgreSQL connection string
+- REDIS_URL: Redis connection string
+- AIL_BASE_URL: Mock AIL service URL
+- ELASTICSEARCH_URL: Elasticsearch connection
+- DB_PASSWORD: Database password (configurable)
+- GRAFANA_PASSWORD: Grafana admin password
+
+## Development Process and Issues Resolved
+
+### Initial Setup Challenges
+
+1. **Missing Services Error**:
+   - **Issue**: Docker compose referenced non-existent services (intelligence-api, alert-service, web-dashboard)
+   - **Solution**: Simplified to core services only, focusing on data ingestion pipeline
+
+2. **Port Conflicts**:
+   - **Issue**: Default ports conflicted with existing services
+   - **Solution**: Used random ports (8247, 8248, 5433, 6380, 9201, 9091, 3002)
+
+3. **Network Accessibility**:
+   - **Issue**: Services bound to localhost only
+   - **Solution**: Changed all bindings to 0.0.0.0 for network access
+
+### Dependency Issues
+
+1. **AIL Connector aiohttp Error**:
+   - **Issue**: "ValueError: You must have 'aiohttp' installed to use AiohttpHttpNode"
+   - **Root Cause**: Elasticsearch async client requires aiohttp for async operations
+   - **Solution**: Added aiohttp==3.9.1 to requirements.txt and rebuilt container
+
+### Data Generation Strategy
+
+1. **Realistic Test Data**:
+   - Created comprehensive data generators for each threat type
+   - Used realistic domains, IP addresses, and threat indicators
+   - Implemented proper timestamp handling for historical data
+
+2. **Continuous Generation**:
+   - Background task generates new data every 30 seconds
+   - Maintains pool of 500 records with automatic cleanup
+   - Realistic distribution across threat types and severities
+
+## API Documentation
+
+### Mock AIL API (Port 8247)
+
+**Base URL**: http://192.168.0.185:8247
+
+**Key Endpoints**:
+
+1. **GET /health**
+   - Returns service health status
+   - Includes record count and uptime
+
+2. **GET /feeds**
+   - Lists all available threat intelligence feeds
+   - Returns feed metadata and update frequencies
+
+3. **GET /feeds/{feed_name}**
+   - Returns data for specific feed
+   - Supports pagination with limit/offset
+   - Available feeds: credentials, malware, phishing, cve, breaches, darkweb, social
+
+4. **GET /search**
+   - Search across all feeds
+   - Query parameters: query, data_type, severity, limit
+   - Returns matched records with relevance scoring
+
+5. **GET /recent**
+   - Returns most recent threat intelligence
+   - Supports limit parameter for result count
+
+6. **GET /stats**
+   - Platform statistics and metrics
+   - Breakdown by type, severity, and source
+
+### AIL Connector API (Port 8248)
+
+**Base URL**: http://192.168.0.185:8248
+
+**Key Endpoints**:
+
+1. **GET /health**
+   - Service health with dependency status
+   - Tests database, redis, elasticsearch, and AIL connectivity
+
+2. **GET /stats**
+   - Ingestion statistics
+   - Record counts by type and time period
+
+3. **POST /sync/all**
+   - Manually trigger data synchronization
+   - Fetches latest data from Mock AIL
+
+## Monitoring and Observability
+
+### Prometheus Metrics (Port 9091)
+- Service health metrics
+- Request/response metrics
+- Database connection pools
+- Data ingestion rates
+
+### Grafana Dashboards (Port 3002)
+- Real-time service monitoring
+- Threat intelligence dashboards
+- Alert management interface
+- System resource monitoring
+
+**Default Credentials**:
+- Username: admin
+- Password: admin (configurable via GRAFANA_PASSWORD)
+
+## Security Considerations
+
+### Current Configuration
+- Services exposed on all network interfaces (0.0.0.0)
+- No authentication on most services
+- Default passwords used
+
+### Production Recommendations
+1. **Network Security**:
+   - Configure firewall rules
+   - Use VPN for remote access
+   - Implement network segmentation
+
+2. **Authentication**:
+   - Enable authentication on all services
+   - Use strong passwords
+   - Implement API key authentication
+
+3. **Encryption**:
+   - Use HTTPS with SSL certificates
+   - Encrypt database connections
+   - Secure inter-service communication
+
+4. **Access Control**:
+   - Implement role-based access control
+   - Restrict database access
+   - Monitor and log access attempts
+
+## Operational Procedures
+
+### Starting the Platform
+```bash
+cd /home/alen/Projects/D-Vision
+./start-simple.sh  # Starts core services with health checks
+```
+
+### Monitoring Service Health
+```bash
+# Check all services
+docker-compose ps
+
+# Check specific service logs
+docker-compose logs -f ail-connector
+docker-compose logs -f mock-ail
+
+# Test API endpoints
+curl http://192.168.0.185:8247/health
+curl http://192.168.0.185:8248/health
+```
+
+### Data Management
+```bash
+# Check database connectivity
+docker-compose exec postgres psql -U dvision -d dvision -c "SELECT COUNT(*) FROM threat_intelligence;"
+
+# Check Elasticsearch indexes
+curl http://192.168.0.185:9201/_cat/indices
+
+# Monitor Redis
+docker-compose exec redis redis-cli ping
+```
+
+### Troubleshooting
+
+1. **Service Won't Start**:
+   - Check logs: `docker-compose logs [service-name]`
+   - Verify port availability: `netstat -tlnp | grep [port]`
+   - Check disk space: `df -h`
+
+2. **Database Connection Issues**:
+   - Verify PostgreSQL is running: `docker-compose ps postgres`
+   - Test connection: `docker-compose exec postgres pg_isready -U dvision`
+   - Check credentials in environment variables
+
+3. **Network Connectivity**:
+   - Test from localhost: `curl http://localhost:8247/health`
+   - Test from network: `curl http://192.168.0.185:8247/health`
+   - Check firewall settings: `sudo ufw status`
+
+## Performance Considerations
+
+### Current Limits
+- Mock AIL maintains 500 active records
+- Background generation every 30 seconds
+- Single worker for each service
+
+### Scaling Recommendations
+1. **Horizontal Scaling**:
+   - Multiple AIL Connector instances
+   - Load balancer for API endpoints
+   - Database read replicas
+
+2. **Performance Optimization**:
+   - Implement caching strategies
+   - Optimize database queries
+   - Use connection pooling
+
+3. **Resource Monitoring**:
+   - Monitor CPU and memory usage
+   - Track database performance
+   - Monitor disk I/O and space
+
+## Future Development
+
+### Planned Features
+1. **Web Dashboard**: React-based frontend for threat visualization
+2. **Intelligence API**: Advanced threat intelligence processing
+3. **Alert Service**: Real-time alerting and notification system
+4. **Machine Learning**: Threat scoring and classification
+5. **Integration APIs**: Connect to external threat feeds
+
+### Technical Debt
+1. Error handling improvements
+2. Comprehensive test suite
+3. Configuration management
+4. Logging standardization
+5. Documentation automation
+
+## Conclusion
+
+The D-Vision platform successfully provides a complete threat intelligence pipeline from data ingestion through storage and search capabilities. The mock AIL service generates realistic threat data for testing and development, while the connector service provides a solid foundation for integration with real threat intelligence sources.
+
+The platform is designed for easy deployment, network accessibility, and monitoring, making it suitable for both development and production environments with appropriate security hardening.

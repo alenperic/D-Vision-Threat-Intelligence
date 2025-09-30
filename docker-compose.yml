@@ -1,0 +1,127 @@
+version: '3.8'
+
+services:
+  # Mock AIL Service (simulates real AIL)
+  mock-ail:
+    build:
+      context: ./mock-ail-service
+      dockerfile: Dockerfile
+    ports:
+      - "0.0.0.0:8247:8000"
+    networks:
+      - dvision-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    restart: unless-stopped
+
+  # Database
+  postgres:
+    image: postgres:15
+    environment:
+      POSTGRES_DB: dvision
+      POSTGRES_USER: dvision
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-secure_password}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./database/init:/docker-entrypoint-initdb.d
+    ports:
+      - "0.0.0.0:5433:5432"
+    networks:
+      - dvision-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dvision"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Redis for caching and sessions
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "0.0.0.0:6380:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - dvision-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Elasticsearch for search
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.11.0
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false
+      - "ES_JAVA_OPTS=-Xms512m -Xmx512m"
+    ports:
+      - "0.0.0.0:9201:9200"
+    volumes:
+      - elasticsearch_data:/usr/share/elasticsearch/data
+    networks:
+      - dvision-network
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:9200/_cluster/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # AIL Connector Service
+  ail-connector:
+    build:
+      context: ./services/ail-connector
+      dockerfile: Dockerfile
+    ports:
+      - "0.0.0.0:8248:8001"
+    environment:
+      - DATABASE_URL=postgresql://dvision:${DB_PASSWORD:-secure_password}@postgres:5432/dvision
+      - REDIS_URL=redis://redis:6379
+      - AIL_BASE_URL=http://mock-ail:8000
+      - ELASTICSEARCH_URL=http://elasticsearch:9200
+    depends_on:
+      - postgres
+      - redis
+      - elasticsearch
+      - mock-ail
+    networks:
+      - dvision-network
+    restart: unless-stopped
+
+  # Monitoring with Prometheus
+  prometheus:
+    image: prom/prometheus:latest
+    ports:
+      - "0.0.0.0:9091:9090"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml
+      - prometheus_data:/prometheus
+    networks:
+      - dvision-network
+
+  # Grafana for dashboards
+  grafana:
+    image: grafana/grafana:latest
+    ports:
+      - "0.0.0.0:3002:3000"
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_PASSWORD:-admin}
+    volumes:
+      - grafana_data:/var/lib/grafana
+    networks:
+      - dvision-network
+
+volumes:
+  postgres_data:
+  redis_data:
+  elasticsearch_data:
+  prometheus_data:
+  grafana_data:
+
+networks:
+  dvision-network:
+    driver: bridge
